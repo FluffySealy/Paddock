@@ -1,0 +1,1 @@
+{"version":"7","dialect":"sqlite","entries":[{"idx":0,"version":"6","when":1798572900000,"tag":"0000_live_feed","breakpoints":false},{"idx":1,"version":"6","when":1798574276805,"tag":"0001_remove_optional_cards","breakpoints":false},{"idx":2,"version":"6","when":1798574888567,"tag":"0002_formfav","breakpoints":true}]}

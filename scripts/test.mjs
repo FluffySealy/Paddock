@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {normalizeOdds} from '../worker/index.js';
+const data=[{id:'r1',home_team:'Wolverhampton R6',commence_time:'2026-12-29T20:00:00Z',bookmakers:[{key:'betfair_ex',markets:[{key:'race_winner',last_update:'2026-12-29T19:58:00Z',outcomes:[{name:'Horse A',price:200,last_seen_at:'2026-12-29T19:58:00Z'},{name:'Horse B',price:-125,last_seen_at:'2026-12-29T19:57:00Z'},{name:'Horse C',price:-125,last_seen_at:'2026-12-29T19:58:00Z'}]}]}]}];
+const odds=normalizeOdds(data);assert.equal(odds[0].runners[0].price,3);assert.equal(odds[0].runners[1].price,null);assert.equal(odds[0].runners[2].price,1.8);assert.equal(normalizeOdds([{...data[0],bookmakers:[]}]).length,0);assert.throws(()=>normalizeOdds({error:'fail'}));console.log('Normalized odds and stale outcomes verified');
+const {matchMeeting,normalizeForm}=await import('../worker/index.js');
+const race={id:'r1',name:'Wolverhampton R6',off:data[0].commence_time,runners:[{name:'Horse A'},{name:'Horse B'}]};
+const meetings={meetings:[{track:'Wolverhampton',slug:'wolverhampton',country:'gb',races:[{raceNumber:6,startTime:race.off}]}]};
+const match=matchMeeting(race,meetings);assert.equal(match.slug,'wolverhampton');assert.equal(matchMeeting(race,{meetings:[...meetings.meetings,...meetings.meetings]}),null);assert.equal(matchMeeting({...race,off:'2026-12-29T20:01:00Z'},meetings),null);
+const card=normalizeForm({track:'Wolverhampton',raceNumber:6,startTime:race.off,runners:[{name:'Horse A (GB)',number:1,jockey:'J Test',trainer:'T Test',form:'21321',last20Starts:'123321321',weight:57,stats:{overall:{starts:10,wins:3,winPercent:30}}}]},race,match);
+assert.equal(card.runners.length,1);assert.equal(card.runners[0].jockey,'J Test');assert.equal(card.runners[0].overall.wins,3);assert.equal(card.runners[0].track,null);assert.equal(normalizeForm({track:'Ayr',raceNumber:6,startTime:race.off,runners:[]},race,match),null);
+console.log('FormFav matching, unambiguous runner names and absent stats verified');
+const {normalizeMeetings}=await import('../worker/index.js');
+const ff=normalizeMeetings(meetings,'2026-12-29');assert.equal(ff.length,1);assert.equal(ff[0].id,'ff:2026-12-29:gb:wolverhampton:6');assert.equal(normalizeMeetings(meetings,'2026-12-30').length,0);
+const full=normalizeForm({track:'Wolverhampton',raceNumber:6,startTime:race.off,runners:[{name:'Horse A',number:1,stats:{overall:{starts:4,wins:1,places:3,winPercent:.25,placePercent:.75}}},{name:'Horse C',number:3,jockey:'Jockey C'}]},race,match);assert.equal(full.runners.length,2);assert.equal(full.runners[0].overall.winPercent,25);assert.equal(full.runners[0].overall.placePercent,75);
+console.log('Live meeting IDs, form-only runners and percentage scale verified');

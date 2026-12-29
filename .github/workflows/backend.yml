@@ -1,0 +1,38 @@
+name: Deploy authenticated Paddock API
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: paddock-backend
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: paddock-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/test.mjs && node scripts/intelligence-test.mjs && node scripts/horace-test.mjs && node scripts/standalone-test.mjs
+      - run: node scripts/configure-worker.mjs
+        env:
+          PADDOCK_D1_ID: ${{ vars.PADDOCK_D1_ID }}
+      - name: Deploy the Worker and publish encrypted runtime secrets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+          preCommands: npx wrangler d1 migrations apply DB --remote
+          secrets: |
+            PADDOCK_ACCESS_TOKEN
+            PADDOCK_ENCRYPTION_KEY
+            PROPLINE_API_KEY
+            FORMFAV_API_KEY
+        env:
+          PADDOCK_ACCESS_TOKEN: ${{ secrets.PADDOCK_ACCESS_TOKEN }}
+          PADDOCK_ENCRYPTION_KEY: ${{ secrets.PADDOCK_ENCRYPTION_KEY }}
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+          FORMFAV_API_KEY: ${{ secrets.FORMFAV_API_KEY }}
