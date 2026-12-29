@@ -4,7 +4,21 @@
  function returns(odds,amount,eachWay=false,fraction=null){if(!finite(odds)||odds<=1||!finite(amount)||amount<0||amount>1000000)return null;const unit=pence(amount);if(eachWay&&(!finite(fraction)||fraction<=0||fraction>=1))return null;const total=unit*(eachWay?2:1),win=pence(unit/100*odds),place=eachWay?pence(unit/100*(1+(odds-1)*fraction)):0;return {total:total/100,winReturn:(win+place)/100,winProfit:(win+place-total)/100,placeReturn:place/100,placeProfit:(place-total)/100,loseProfit:-total/100,placeOdds:eachWay?1+(odds-1)*fraction:null}}
  function budget(pot,spent,percent,ready){if(!finite(pot)||pot<0||!finite(spent)||spent<0||!finite(percent)||percent<0||percent>100)return null;const remaining=Math.max(0,pence(pot)-pence(spent))/100;const limit=Math.min(remaining,Math.floor(pence(pot)*percent/100)/100);return {remaining,limit,percent:pot>0?limit/pot*100:0,ready:!!ready}}
  function underdog(rows,fieldCoverage,scheduled){if(!scheduled||!finite(fieldCoverage)||fieldCoverage<.6)return null;const eligible=(rows||[]).filter(h=>!h.withdrawn&&finite(h.index)&&h.coverage>=70).sort((a,b)=>b.index-a.index);return eligible.slice(0,Math.max(2,Math.ceil(eligible.length/3))).filter(h=>h.fresh&&finite(h.price)&&h.price>=7&&h.index>=65).sort((a,b)=>b.index-a.index||a.price-b.price)[0]||null}
- root.HoraceMath={oddsNumber,returns,budget,underdog};
+function racePick(rows,fieldCoverage,scheduled){
+  if(!scheduled||!finite(fieldCoverage)||fieldCoverage<.6)return null;
+  const eligible=(rows||[]).filter(h=>!h.withdrawn&&finite(h.index)&&h.coverage>=70).sort((a,b)=>b.index-a.index);
+  const top=eligible[0];
+  if(top?.fresh&&top.coverage>=90&&fieldCoverage>=.8&&top.index>=80&&finite(top.price)&&top.price>=2.8&&top.price<=7)
+    return {...top,flag:'Big bet',tier:'big',reason:'Leading historical form, high evidence coverage and a moderate exchange price'};
+  const contender=eligible.slice(0,Math.max(2,Math.ceil(eligible.length/3))).find(h=>h.fresh&&h.index>=65&&finite(h.price)&&h.price>=2.8&&h.price<=20);
+  return contender?{...contender,flag:'Small bet',tier:'small',reason:contender.price>=7?'Strong historical form at long exchange odds; higher uncertainty':'Strong historical form, but not enough evidence for the higher tier'}:null;
+ }
+ function stakeAdvice(pick,pot,b){
+  if(!pick||!b||!finite(pot)||pot<=0)return 0;
+  const ceiling=Math.min(pence(b.limit),Math.floor(pence(pot)*.02));
+  return Math.max(0,Math.floor(ceiling*(pick.tier==='big'?1:.5)))/100;
+ }
+ root.HoraceMath={oddsNumber,returns,budget,underdog,racePick,stakeAdvice};
  let context=null,activeKey='',priceMode='auto',potDate='',stored={};const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const numeric=id=>{const v=el(id).value.trim();return v===''?null:Number(v)};
  function loadBudget(){potDate=day();try{stored=JSON.parse(localStorage.getItem('paddock-race-day-budget')||'{}')||{}}catch{stored={}}const saved=stored[potDate]||{};el('horace-pot').value=saved.pot??'';el('horace-spent').value=saved.spent??'0';el('horace-percent').value=saved.percent??'1'}
@@ -19,11 +33,19 @@
   const enough=!!(context?.fresh&&context?.coverage>=70&&context?.fieldCoverage>=.6&&context?.scheduled&&!context?.withdrawn),b=budget(pot,spent,percent,enough);
   el('horace-remaining').textContent=b?cash(b.remaining):'—';el('horace-limit').textContent=b?cash(b.limit):'—';el('horace-limit-percent').textContent=b?b.percent.toFixed(2)+'% of day pot':'Set your pot and limit';el('horace-budget-feedback').textContent=pot===null?'Enter your day pot to calculate your allowance.':!b?'Enter non-negative amounts and a ceiling from 0% to 100%.':b.remaining===0?'Your remaining allowance is £0.00.':!enough?'Allowance calculated. Race evidence is separate; a ceiling is not a suggested stake.':'Allowance calculated. Your ceiling is not a suggested stake.';
   const capCalc=b&&b.limit>0&&odds?returns(odds,Math.floor(b.limit*100/(ew?2:1))/100,ew,fraction):null;el('horace-limit-example').textContent=capCalc?'Illustration at your chosen ceiling: if the horse wins, '+cash(capCalc.winReturn)+' return ('+cash(capCalc.winProfit)+' net). '+(ew?'If it qualifies for place only: '+cash(capCalc.placeReturn)+' return.':''):'';el('horace-limit-use').disabled=!(b&&b.limit>0);
-  const pick=context?.underdog;
+  const pick=context?.underdog,recommendation=context?.recommendation,amount=stakeAdvice(recommendation,pot,b);
+  const adviceEl=el('horace-advice'),flagEl=el('horace-advice-flag');
+  flagEl.textContent=recommendation?(b&&amount<=0?'No bet':recommendation.flag):'No bet';
+  flagEl.className='advice-flag '+(recommendation&&(!b||amount>0)?recommendation.tier:'skip');
+  el('horace-advice-runner').textContent=recommendation?recommendation.name+' · '+recommendation.index+'/100 · '+recommendation.price.toFixed(2)+' decimal':'No qualifying runner';
+  el('horace-advice-stake').textContent=recommendation&&(!b||amount>0)?(b?cash(amount):'Set day pot'):'£0.00';
+  el('horace-advice-detail').textContent=recommendation?(b&&amount<=0?'Your allowance or ceiling does not leave room for a stake.':recommendation.reason+'. '+(b?'Illustrative total stake: '+(pot?100*amount/pot:0).toFixed(2)+'% of day pot.':'Set your day pot and personal ceiling to see an amount.')):'No fresh qualifying price and sufficiently strong form in the available field. Skipping is fine.';
+  el('horace-advice-method').textContent='Heuristic only: Big bet is capped at the lower of your personal ceiling and 2% of your starting day pot; Small bet is half that. A form index is not a win probability, and the market price is not proof of value. Check actual bookmaker terms; no wager is placed.';
   const greeting="I think you should buy a bottle of bubbly for the stakeholders. 🥂";
   const caution=" Long odds still mean a low market-implied chance; the form index isn't a probability or proof of value.";
   let message=greeting;
   if(b&&b.remaining<=0)message="Your day allowance is used up. Time for a break.";
+  else if(recommendation){message=(recommendation.tier==='big'?'Form star watch! ':'Contender watch! ')+recommendation.name+' scores '+recommendation.index+'/100 with '+recommendation.coverage+'% evidence at '+recommendation.price.toFixed(2)+' decimal. '+(recommendation.tier==='big'?'Higher tier within your limit.':'Keep any stake modest.')+' '+(recommendation.price>=7?caution:'The historical index is not a win probability or a value estimate.');}
   else if(pick)message="Underdog watch! "+pick.name+" has a strong historical form index ("+pick.index+"/100, "+pick.coverage+"% evidence) at "+pick.price.toFixed(2)+" decimal exchange odds. Worth a closer look."+caution;
   else if(context?.horse){
    if(!context.scheduled)message="The scheduled off time has passed or the race is unavailable. "+greeting;
