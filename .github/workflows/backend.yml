@@ -19,6 +19,28 @@ jobs:
       - run: node scripts/configure-worker.mjs
         env:
           PADDOCK_D1_ID: ${{ vars.PADDOCK_D1_ID }}
+      - name: Ensure account has a workers.dev subdomain
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const url = 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT + '/workers/subdomain';
+          const headers = {Authorization: 'Bearer ' + process.env.CF_TOKEN, 'Content-Type': 'application/json'};
+          const current = await fetch(url, {headers});
+          const data = await current.json();
+          if (data.success && data.result?.subdomain) {
+            console.log('Existing workers.dev subdomain: ' + data.result.subdomain);
+          } else {
+            const missing = (current.status === 404 || (current.ok && data.success && !data.result?.subdomain) || (current.status === 400 && data.errors?.some(e => /subdomain.*(?:not|missing|register)|not.*subdomain/i.test(e.message))));
+            if (!missing) throw new Error('Could not determine account subdomain: HTTP ' + current.status + ' codes ' + (data.errors || []).map(e => e.code).join(','));
+            const subdomain = 'paddock-' + process.env.GITHUB_REPOSITORY_OWNER.toLowerCase();
+            const response = await fetch(url, {method: 'PUT', headers, body: JSON.stringify({subdomain})});
+            const created = await response.json();
+            if (!response.ok || !created.success || created.result?.subdomain !== subdomain) throw new Error('Could not register workers.dev subdomain: HTTP ' + response.status + ' codes ' + (created.errors || []).map(e => e.code).join(','));
+            console.log('Registered workers.dev subdomain: ' + subdomain);
+          }
+          NODE
       - name: Deploy the Worker and publish encrypted runtime secrets
         uses: cloudflare/wrangler-action@v3
         with:
